@@ -13,10 +13,16 @@ find_package(Qt6 COMPONENTS
         Widgets
         REQUIRED)
 
-add_executable(prastevila main.cpp)
+add_executable(prastevila
+    main.cpp
+    mainwindow.cpp
+    lcg.cpp
+    histogramwidget.cpp
+    primetools.cpp
+)
+target_include_directories(prastevila PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(prastevila
         Qt::Core
         Qt::Gui
         Qt::Widgets
 )
-

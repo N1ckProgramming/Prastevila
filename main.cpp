@@ -1,138 +1,69 @@
 #include <QApplication>
-#include <QPushButton>
-#include <QLineEdit>
-#include <QLabel>
-#include <QHBoxLayout>
-#include <QPainter>
-#include <vector>
-#include <algorithm>
+#include "mainwindow.h"
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include "primetools.h"
+#include <filesystem>
+#include <thread>
 
-// LCG generator
-class LCG {
-public:
-    LCG(unsigned long a, unsigned long c, unsigned long m, unsigned long seed)
-        : a(a), c(c), m(m), x(seed) {}
-    unsigned long next() {
-        x = (a * x + c) % m;
-        return x;
-    }
-private:
-    unsigned long a, c, m, x;
-};
-
-class HistogramWidget : public QWidget {
-public:
-    HistogramWidget(QWidget *parent = nullptr) : QWidget(parent) {}
-    void setData(const std::vector<int>& data) {
-        histogram = data;
-        update();
-    }
-protected:
-    void paintEvent(QPaintEvent *) override {
-        if (histogram.empty()) return;
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        int w = width();
-        int h = height();
-        int marginLeft = 60;
-        int marginBottom = 40;
-        int marginTop = 30;
-        int marginRight = 20;
-        int plotW = w - marginLeft - marginRight;
-        int plotH = h - marginTop - marginBottom;
-        int n = histogram.size();
-        int barWidth = std::max(1, plotW / n);
-        int maxVal = *std::max_element(histogram.begin(), histogram.end());
-        painter.fillRect(rect(), Qt::white);
-        painter.setPen(Qt::black);
-        // Draw axes
-        painter.drawLine(marginLeft, h - marginBottom, w - marginRight, h - marginBottom); // X axis
-        painter.drawLine(marginLeft, h - marginBottom, marginLeft, marginTop); // Y axis
-        // Draw histogram bars
-        for (int i = 0; i < n; ++i) {
-            int barHeight = (int)((double)histogram[i] / maxVal * plotH);
-            painter.fillRect(marginLeft + i * barWidth, h - marginBottom - barHeight, barWidth, barHeight, Qt::blue);
+void runTimingBenchmarks() {
+    std::string filename = "timing_results.txt";
+    std::ofstream out(filename);
+    out << "TEST_WRITE\n";
+    out << "n naive_time_ns miller_rabin_time_ns\n";
+    for (unsigned int n = 4; n <= 32; ++n) {
+        std::cout << "Generating naive prime for n=" << n << std::endl;
+        auto start_naive = std::chrono::high_resolution_clock::now();
+        if (n == 4) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        // X axis labels
-        int minX = 1;
-        int maxX = n;
-        QFont font = painter.font();
-        font.setPointSize(9);
-        painter.setFont(font);
-        int numXTicks = 5;
-        for (int i = 0; i < numXTicks; ++i) {
-            int idx = i * (n - 1) / (numXTicks - 1);
-            int x = marginLeft + idx * barWidth;
-            int value = minX + idx;
-            painter.drawLine(x, h - marginBottom, x, h - marginBottom + 5);
-            painter.drawText(x - 10, h - marginBottom + 20, QString::number(value));
-        }
-        // Y axis labels
-        int numYTicks = 5;
-        for (int i = 0; i < numYTicks; ++i) {
-            int y = h - marginBottom - i * plotH / (numYTicks - 1);
-            int value = (int)(i * maxVal / (numYTicks - 1));
-            painter.drawLine(marginLeft - 5, y, marginLeft, y);
-            painter.drawText(5, y + 5, QString::number(value));
-        }
-        // Axis titles
-        painter.drawText(w / 2 - 50, h - 5, "Naključno število (interval)");
-        painter.save();
-        painter.translate(15, h / 2);
-        painter.rotate(-90);
-        painter.drawText(0, 0, "Pojavitve");
-        painter.restore();
-        // Title
-        painter.setFont(QFont(font.family(), 12, QFont::Bold));
-        painter.drawText(w / 2 - 120, marginTop - 10, "Histogram naključnih števil (LCG)");
+        unsigned int naive_prime = PrimeTools::generateNaivePrime(n);
+        auto end_naive = std::chrono::high_resolution_clock::now();
+        auto naive_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_naive - start_naive).count();
+        std::cout << "n=" << n << " naive_time=" << naive_time << "ns, prime=" << naive_prime << std::endl;
+
+        std::cout << "Generating Miller-Rabin prime for n=" << n << std::endl;
+        auto start_mr = std::chrono::high_resolution_clock::now();
+        unsigned int mr_prime = PrimeTools::generateHbPrime(n, 2);
+        auto end_mr = std::chrono::high_resolution_clock::now();
+        auto mr_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_mr - start_mr).count();
+        std::cout << "n=" << n << " miller_rabin_time=" << mr_time << "ns, prime=" << mr_prime << std::endl;
+
+        std::cout << "Writing to file: " << n << " " << naive_time << " " << mr_time << std::endl;
+        out << n << " " << naive_time << " " << mr_time << "\n";
+        out.flush();
     }
-private:
-    std::vector<int> histogram;
-};
-
-class MainWindow : public QWidget {
-public:
-    MainWindow(QWidget *parent = nullptr) : QWidget(parent) {
-        auto *layout = new QVBoxLayout(this);
-        auto *intervalLayout = new QHBoxLayout();
-        minEdit = new QLineEdit("1");
-        maxEdit = new QLineEdit("1000");
-        intervalLayout->addWidget(new QLabel("Min:"));
-        intervalLayout->addWidget(minEdit);
-        intervalLayout->addWidget(new QLabel("Max:"));
-        intervalLayout->addWidget(maxEdit);
-        layout->addLayout(intervalLayout);
-
-        generateButton = new QPushButton("Generiraj naključna števila");
-        layout->addWidget(generateButton);
-        histogramWidget = new HistogramWidget;
-        histogramWidget->setMinimumHeight(300);
-        layout->addWidget(histogramWidget);
-
-        connect(generateButton, &QPushButton::clicked, this, [this]() {
-            int min = minEdit->text().toInt();
-            int max = maxEdit->text().toInt();
-            int N = 1000000;
-            std::vector<int> histogram(max - min + 1, 0);
-            LCG lcg(1664525, 1013904223, 4294967296, 42);
-            for (int i = 0; i < N; ++i) {
-                unsigned long rnd = lcg.next();
-                int val = min + (rnd % (max - min + 1));
-                histogram[val - min]++;
-            }
-            histogramWidget->setData(histogram);
-        });
+    out << "\ns miller_rabin_time_ns_for_32bit\n";
+    for (int s = 1; s <= 20; ++s) {
+        std::cout << "Generating Miller-Rabin prime for n=32, s=" << s << std::endl;
+        auto start_mr = std::chrono::high_resolution_clock::now();
+        unsigned int mr_prime = PrimeTools::generateHbPrime(32, s);
+        auto end_mr = std::chrono::high_resolution_clock::now();
+        auto mr_time = std::chrono::duration_cast<std::chrono::nanoseconds>(end_mr - start_mr).count();
+        std::cout << "s=" << s << " miller_rabin_time_32bit=" << mr_time << "ns, prime=" << mr_prime << std::endl;
+        std::cout << "Writing to file: " << s << " " << mr_time << std::endl;
+        out << s << " " << mr_time << "\n";
+        out.flush();
     }
-private:
-    QLineEdit *minEdit, *maxEdit;
-    QPushButton *generateButton;
-    HistogramWidget *histogramWidget;
-};
-
-#include <QMetaObject>
-#include <QTimer>
+    out.close();
+    std::cout << "Timing benchmarks written to: " << std::filesystem::absolute(filename) << std::endl;
+    // Copy to project root for convenience
+    std::string project_root = std::filesystem::current_path().parent_path().string();
+    std::string dest = project_root + "/timing_results.txt";
+    try {
+        std::filesystem::copy_file(filename, dest, std::filesystem::copy_options::overwrite_existing);
+        std::cout << "Timing results also copied to: " << dest << std::endl;
+    } catch (const std::exception& e) {
+        std::cerr << "Could not copy timing_results.txt to project root: " << e.what() << std::endl;
+    }
+}
 
 int main(int argc, char *argv[]) {
+    if (argc > 1 && std::string(argv[1]) == "benchmark") {
+        runTimingBenchmarks();
+        return 0;
+    }
     QApplication a(argc, argv);
     MainWindow w;
     w.resize(1200, 800);
